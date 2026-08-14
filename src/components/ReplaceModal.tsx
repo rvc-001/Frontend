@@ -55,6 +55,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
   const [error, setError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [shouldOptimize, setShouldOptimize] = useState(false);
   const [imageFormat, setImageFormat] = useState<ImageFormat>('image/webp');
   const [imageResolution, setImageResolution] = useState(1920);
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video/mp4');
@@ -131,6 +132,10 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
     setCompressionProgress(0);
     setOriginalDimensions(null);
 
+    if (!shouldOptimize) {
+      return;
+    }
+
     try {
       if (selectedFile.type.startsWith('image/')) {
         const dims = await getImageDimensions(selectedFile);
@@ -182,7 +187,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
     setIsUploading(true);
     setError('');
 
-    const fileToUpload = compressedFile && compressedFile.size < file.size ? compressedFile : file;
+    const fileToUpload = shouldOptimize && compressedFile && compressedFile.size < file.size ? compressedFile : file;
 
     try {
       const { url, temp_key } = await getReplaceUrl(bucket, originalKey, fileToUpload.name, fileToUpload.type);
@@ -256,7 +261,55 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
             <p className="text-base text-white/80 font-medium text-center mb-1">Select replacement file</p>
             <p className="text-xs text-white/40 text-center mb-4">Supports images and videos</p>
 
-            {isCompressing && (
+            <div className="w-full max-w-md bg-white/5 border border-white/10 rounded-xl p-4 text-sm text-left mb-4">
+              <label className="flex items-center gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shouldOptimize}
+                  onChange={async (e) => {
+                    const nextOptimize = e.target.checked;
+                    setShouldOptimize(nextOptimize);
+                    setError('');
+                    setCompressedFile(null);
+                    setCompressionProgress(0);
+                    setOriginalDimensions(null);
+
+                    if (!nextOptimize || !file) {
+                      return;
+                    }
+
+                    try {
+                      if (file.type.startsWith('image/')) {
+                        const dims = await getImageDimensions(file);
+                        setOriginalDimensions(dims);
+                        const suggested = getSuggestedReductionResolution(dims);
+                        setImageResolution(suggested);
+                        await compressCurrentFile(file, 'image/webp', suggested, videoFormat, videoResolution);
+                        return;
+                      }
+
+                      if (file.type.startsWith('video/')) {
+                        const dims = await getVideoDimensions(file);
+                        setOriginalDimensions(dims);
+                        const suggested = getSuggestedReductionResolution(dims);
+                        setVideoResolution(suggested);
+                        await compressCurrentFile(file, imageFormat, imageResolution, 'video/mp4', suggested);
+                      }
+                    } catch (err) {
+                      console.error('Compression failed', err);
+                      setError(getErrorMessage(err, 'Compression failed'));
+                    }
+                  }}
+                  className="accent-orange-500 h-4 w-4"
+                />
+                <span className="text-white/90 font-medium">Optimize before replace</span>
+              </label>
+              <p className="text-white/40 text-xs mt-2">
+                Turn this off to replace with the original file without any reduction.
+              </p>
+            </div>
+
+            {isCompressing && shouldOptimize && (
               <div className="mt-4 w-full bg-white/5 border border-white/10 px-4 py-6 rounded-xl flex flex-col items-center justify-center">
                 <Loader2 size={32} className="text-blue-500 animate-spin mb-3" />
                 <p className="text-white/80 font-medium text-sm">Compressing Video...</p>
@@ -274,7 +327,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
                   <p className="text-white/50 text-xs ml-4 whitespace-nowrap">{formatSize(file.size)}</p>
                 </div>
 
-                {file.type.startsWith('image/') && (
+                {shouldOptimize && file.type.startsWith('image/') && (
                   <div className="mt-4 bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-sm">
                     <p className="text-white/90 font-medium mb-3">Image Compression Settings</p>
                     <div className="flex gap-4 flex-wrap">
@@ -308,7 +361,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
                   </div>
                 )}
 
-                {file.type.startsWith('video/') && (
+                {shouldOptimize && file.type.startsWith('video/') && (
                   <div className="mt-4 bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-sm">
                     <p className="text-white/90 font-medium mb-3">Video Compression Settings</p>
                     <div className="flex gap-4 flex-wrap">
@@ -342,7 +395,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
                   </div>
                 )}
 
-                {renderComparison()}
+                {shouldOptimize && renderComparison()}
               </div>
             )}
 

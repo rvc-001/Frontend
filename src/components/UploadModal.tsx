@@ -53,6 +53,7 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
   const [error, setError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [shouldOptimize, setShouldOptimize] = useState(false);
   const [imageFormat, setImageFormat] = useState<ImageFormat>('image/webp');
   const [imageResolution, setImageResolution] = useState(1920);
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('video/mp4');
@@ -129,6 +130,10 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
     setCompressionProgress(0);
     setOriginalDimensions(null);
 
+    if (!shouldOptimize) {
+      return;
+    }
+
     try {
       if (selectedFile.type.startsWith('image/')) {
         const dims = await getImageDimensions(selectedFile);
@@ -162,7 +167,7 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
     setError('');
     setIsUploading(true);
 
-    const fileToUpload = compressedFile && compressedFile.size < file.size ? compressedFile : file;
+    const fileToUpload = shouldOptimize && compressedFile && compressedFile.size < file.size ? compressedFile : file;
 
     try {
       const { url, key, bucket } = await getPresignedUrl(fileToUpload.name, fileToUpload.type);
@@ -271,7 +276,55 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
                   </button>
                 </div>
 
-                {file.type.startsWith('image/') && (
+                <div className="bg-white/5 border border-white/10 rounded-xl p-4 text-sm">
+                  <label className="flex items-center gap-3 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={shouldOptimize}
+                      onChange={async (e) => {
+                        const nextOptimize = e.target.checked;
+                        setShouldOptimize(nextOptimize);
+                        setError('');
+                        setCompressedFile(null);
+                        setCompressionProgress(0);
+                        setOriginalDimensions(null);
+
+                        if (!nextOptimize || !file) {
+                          return;
+                        }
+
+                        try {
+                          if (file.type.startsWith('image/')) {
+                            const dims = await getImageDimensions(file);
+                            setOriginalDimensions(dims);
+                            const suggested = getSuggestedReductionResolution(dims);
+                            setImageResolution(suggested);
+                            await compressCurrentFile(file, 'image/webp', suggested, videoFormat, videoResolution);
+                            return;
+                          }
+
+                          if (file.type.startsWith('video/')) {
+                            const dims = await getVideoDimensions(file);
+                            setOriginalDimensions(dims);
+                            const suggested = getSuggestedReductionResolution(dims);
+                            setVideoResolution(suggested);
+                            await compressCurrentFile(file, imageFormat, imageResolution, 'video/mp4', suggested);
+                          }
+                        } catch (err) {
+                          console.error('Compression failed', err);
+                          setError(getErrorMessage(err, 'Compression failed'));
+                        }
+                      }}
+                      className="accent-blue-500 h-4 w-4"
+                    />
+                    <span className="text-white/90 font-medium">Optimize before upload</span>
+                  </label>
+                  <p className="text-white/40 text-xs mt-2">
+                    Leave this off to upload the original file exactly as selected.
+                  </p>
+                </div>
+
+                {shouldOptimize && file.type.startsWith('image/') && (
                   <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-sm">
                     <p className="text-white/90 font-medium mb-3">Image Compression Settings</p>
                     <div className="flex gap-4 flex-wrap">
@@ -305,7 +358,7 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
                   </div>
                 )}
 
-                {file.type.startsWith('video/') && (
+                {shouldOptimize && file.type.startsWith('video/') && (
                   <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-sm">
                     <p className="text-white/90 font-medium mb-3">Video Compression Settings</p>
                     <div className="flex gap-4 flex-wrap">
@@ -339,7 +392,7 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
                   </div>
                 )}
 
-                {renderComparison()}
+                {shouldOptimize && renderComparison()}
               </div>
             )}
 
