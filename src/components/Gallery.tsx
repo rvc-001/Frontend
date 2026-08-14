@@ -10,6 +10,13 @@ interface GalleryProps {
   filter: 'photos' | 'videos';
 }
 
+const formatLocalDateInput = (date: Date) => {
+  const year = date.getFullYear();
+  const month = `${date.getMonth() + 1}`.padStart(2, '0');
+  const day = `${date.getDate()}`.padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export default function Gallery({ filter }: GalleryProps) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,6 +39,9 @@ export default function Gallery({ filter }: GalleryProps) {
   const [loadingMetadata, setLoadingMetadata] = useState(false);
   const [savingMetadata, setSavingMetadata] = useState(false);
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowDate = formatLocalDateInput(tomorrow);
 
   // Fetch metadata when viewing an item
   useEffect(() => {
@@ -61,6 +71,10 @@ export default function Gallery({ filter }: GalleryProps) {
 
   const handleSaveMetadata = async () => {
     if (!viewTarget) return;
+    if (expiryDate && expiryDate <= formatLocalDateInput(new Date())) {
+      alert('Expiry date must be after today.');
+      return;
+    }
     setSavingMetadata(true);
     try {
       await updateMetadata(viewTarget.bucket, viewTarget.key, altText, tags, expiryDate, viewTarget.url);
@@ -460,13 +474,14 @@ export default function Gallery({ filter }: GalleryProps) {
                         </div>
                         <div>
                           <label className="text-[11px] font-bold text-white/50 uppercase tracking-wider block mb-1">Expiry Date</label>
-                          <input 
-                            type="date" 
-                            value={expiryDate}
-                            onChange={e => setExpiryDate(e.target.value)}
-                            className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-blue-500/50 focus:outline-none cursor-pointer"
-                          />
-                        </div>
+                        <input 
+                          type="date" 
+                          value={expiryDate}
+                          onChange={e => setExpiryDate(e.target.value)}
+                          min={tomorrowDate}
+                          className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-blue-500/50 focus:outline-none cursor-pointer"
+                        />
+                      </div>
                       </div>
                     </div>
                   ) : (
