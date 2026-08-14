@@ -2,8 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getGallery, deleteItem } from '@/services/api';
-import { RefreshCcw, HardDrive, Trash2, Calendar, HardDrive as HardDriveIcon, X, Maximize2, ImageOff, Film, Image as ImageIcon } from 'lucide-react';
+import { getGallery, deleteItem, getMetadata, updateMetadata } from '@/services/api';
+import { RefreshCcw, HardDrive, Trash2, Calendar, HardDrive as HardDriveIcon, X, Maximize2, ImageOff, Film, Image as ImageIcon, Search, SlidersHorizontal, ArrowUpDown, Loader2 } from 'lucide-react';
 import ReplaceModal from './ReplaceModal';
 
 interface GalleryProps {
@@ -18,6 +18,66 @@ export default function Gallery({ filter }: GalleryProps) {
   
   const [replaceTarget, setReplaceTarget] = useState<any | null>(null);
   const [viewTarget, setViewTarget] = useState<any | null>(null);
+
+  // Search & Filter State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFormat, setSelectedFormat] = useState('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'size-desc' | 'size-asc'>('newest');
+
+  // Metadata / Attribute Management State
+  const [altText, setAltText] = useState('');
+  const [tags, setTags] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
+  const [loadingMetadata, setLoadingMetadata] = useState(false);
+  const [savingMetadata, setSavingMetadata] = useState(false);
+  const [isEditingMetadata, setIsEditingMetadata] = useState(false);
+
+  // Fetch metadata when viewing an item
+  useEffect(() => {
+    if (viewTarget) {
+      setAltText('');
+      setTags('');
+      setExpiryDate('');
+      setIsEditingMetadata(false);
+      
+      const fetchMetadata = async () => {
+        setLoadingMetadata(true);
+        try {
+          const meta = await getMetadata(viewTarget.bucket, viewTarget.key);
+          setAltText(meta.alt_text || '');
+          setTags(meta.tags || '');
+          setExpiryDate(meta.expiry_date || '');
+        } catch (err) {
+          console.error("Failed to load metadata", err);
+        } finally {
+          setLoadingMetadata(false);
+        }
+      };
+      fetchMetadata();
+    }
+  }, [viewTarget]);
+
+  const handleSaveMetadata = async () => {
+    if (!viewTarget) return;
+    setSavingMetadata(true);
+    try {
+      await updateMetadata(viewTarget.bucket, viewTarget.key, altText, tags, expiryDate);
+      setIsEditingMetadata(false);
+      // Update local state item
+      setItems(prev => prev.map(item => {
+        if (item.key === viewTarget.key && item.bucket === viewTarget.bucket) {
+          return { ...item, alt_text: altText, tags: tags, expiry_date: expiryDate };
+        }
+        return item;
+      }));
+      // Update viewTarget state
+      setViewTarget(prev => prev ? { ...prev, alt_text: altText, tags: tags, expiry_date: expiryDate } : null);
+    } catch (err) {
+      alert("Failed to update metadata");
+    } finally {
+      setSavingMetadata(false);
+    }
+  };
 
   const fetchGallery = async (token?: string) => {
     setLoading(true);
@@ -93,11 +153,107 @@ export default function Gallery({ filter }: GalleryProps) {
     return true;
   });
 
+  // Extract unique format extensions from current items dynamically
+  const availableFormats = Array.from(
+    new Set(
+      filteredItems
+        .map(item => item.key.split('.').pop()?.toLowerCase())
+        .filter(ext => ext && ext.length <= 4)
+    )
+  ).sort();
+
+  // Apply search query, file format filter, and sorting
+  const searchedAndSortedItems = filteredItems
+    .filter(item => {
+      const displayName = formatFilename(item.key);
+      const matchesSearch = displayName.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                            item.key.toLowerCase().includes(searchQuery.toLowerCase());
+      
+      const ext = item.key.split('.').pop()?.toLowerCase() || '';
+      const matchesFormat = selectedFormat === 'all' || ext === selectedFormat;
+      
+      return matchesSearch && matchesFormat;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'newest') {
+        return new Date(b.last_modified).getTime() - new Date(a.last_modified).getTime();
+      }
+      if (sortBy === 'oldest') {
+        return new Date(a.last_modified).getTime() - new Date(b.last_modified).getTime();
+      }
+      if (sortBy === 'size-desc') {
+        return b.size - a.size;
+      }
+      if (sortBy === 'size-asc') {
+        return a.size - b.size;
+      }
+      return 0;
+    });
+
   return (
     <div className="relative">
       {error && (
         <div className="p-4 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl mb-6 flex items-center justify-center backdrop-blur-md">
           {error}
+        </div>
+      )}
+
+      {/* Search & Filter Bar */}
+      {!error && (items.length > 0 || searchQuery || selectedFormat !== 'all') && (
+        <div className="flex flex-col md:flex-row gap-4 mb-8 bg-white/5 p-4 rounded-[20px] border border-white/10 backdrop-blur-md">
+          {/* Search Field */}
+          <div className="relative flex-1">
+            <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40" />
+            <input
+              type="text"
+              placeholder={`Search ${filter}...`}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-11 pr-10 py-3 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-white/30 focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/50 focus:outline-none transition-all"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap sm:flex-nowrap gap-3">
+            {/* Format Dropdown */}
+            <div className="relative flex-1 sm:flex-initial min-w-[140px]">
+              <SlidersHorizontal size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+              <select
+                value={selectedFormat}
+                onChange={(e) => setSelectedFormat(e.target.value)}
+                className="w-full pl-9 pr-8 py-3 bg-black/40 border border-white/10 rounded-xl text-sm text-white/80 appearance-none focus:border-blue-500/50 focus:outline-none cursor-pointer hover:bg-black/60 transition-colors"
+              >
+                <option value="all">All Formats</option>
+                {availableFormats.map(ext => (
+                  <option key={ext} value={ext}>{ext.toUpperCase()}</option>
+                ))}
+              </select>
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none border-l-[4px] border-r-[4px] border-t-[4px] border-transparent border-t-white/40 w-0 h-0"></div>
+            </div>
+
+            {/* Sorting Dropdown */}
+            <div className="relative flex-1 sm:flex-initial min-w-[160px]">
+              <ArrowUpDown size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="w-full pl-9 pr-8 py-3 bg-black/40 border border-white/10 rounded-xl text-sm text-white/80 appearance-none focus:border-blue-500/50 focus:outline-none cursor-pointer hover:bg-black/60 transition-colors"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="size-desc">Largest Size</option>
+                <option value="size-asc">Smallest Size</option>
+              </select>
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none border-l-[4px] border-r-[4px] border-t-[4px] border-transparent border-t-white/40 w-0 h-0"></div>
+            </div>
+          </div>
         </div>
       )}
       
@@ -109,8 +265,16 @@ export default function Gallery({ filter }: GalleryProps) {
         </div>
       )}
 
+      {filteredItems.length > 0 && searchedAndSortedItems.length === 0 && !loading && !error && (
+        <div className="flex flex-col items-center justify-center p-16 rounded-3xl border-2 border-dashed border-white/5 bg-white/5">
+          <ImageOff size={56} className="text-white/20 mb-6 drop-shadow-lg" />
+          <p className="text-white/60 text-lg font-medium">No matches found</p>
+          <p className="text-white/30 text-sm mt-2">Try adjusting your search query or format filter.</p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {filteredItems.map((item) => {
+        {searchedAndSortedItems.map((item) => {
           const isVideo = isVideoFile(item.key);
           const displayName = formatFilename(item.key);
           return (
@@ -171,7 +335,7 @@ export default function Gallery({ filter }: GalleryProps) {
         </div>
       )}
 
-      {nextToken && !loading && filteredItems.length > 0 && (
+      {nextToken && !loading && searchedAndSortedItems.length > 0 && (
         <div className="flex justify-center mt-12">
           <button 
             onClick={() => fetchGallery(nextToken)}
@@ -209,33 +373,146 @@ export default function Gallery({ filter }: GalleryProps) {
               )}
             </div>
             
-            <div className="w-full mt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between bg-white/5 p-4 sm:p-6 rounded-2xl border border-white/10 shadow-xl gap-4">
-              <div className="flex-1 truncate pr-4">
-                <p className="text-white font-bold text-lg truncate mb-1">{viewTarget.key}</p>
-                <p className="text-white/40 text-sm flex items-center gap-3">
-                  <span className="flex items-center gap-1.5"><HardDriveIcon size={14}/> {formatSize(viewTarget.size)}</span>
-                  <span className="flex items-center gap-1.5"><Calendar size={14}/> {new Date(viewTarget.last_modified).toLocaleDateString()}</span>
-                </p>
+            {/* Metadata and Actions Section */}
+            <div className="w-full mt-4 bg-white/5 border border-white/10 rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row gap-6 p-6">
+              
+              {/* Left Column: Asset Info & Metadata */}
+              <div className="flex-1 flex flex-col gap-4 min-w-0">
+                <div>
+                  <p className="text-white font-bold text-lg truncate mb-1" title={viewTarget.key}>{formatFilename(viewTarget.key)}</p>
+                  <p className="text-white/40 text-xs flex items-center gap-3 mt-1">
+                    <span className="flex items-center gap-1.5"><HardDriveIcon size={12}/> {formatSize(viewTarget.size)}</span>
+                    <span className="flex items-center gap-1.5"><Calendar size={12}/> {new Date(viewTarget.last_modified).toLocaleDateString()}</span>
+                  </p>
+                </div>
+
+                {/* Metadata Fields */}
+                <div className="border-t border-white/5 pt-4 flex flex-col gap-3">
+                  {loadingMetadata ? (
+                    <div className="flex items-center gap-2 text-white/40 text-sm py-2">
+                      <Loader2 size={16} className="animate-spin text-blue-400" />
+                      Loading attributes...
+                    </div>
+                  ) : isEditingMetadata ? (
+                    <div className="flex flex-col gap-3">
+                      <div>
+                        <label className="text-[11px] font-bold text-white/50 uppercase tracking-wider block mb-1">Alt Text (Description)</label>
+                        <input 
+                          type="text" 
+                          value={altText}
+                          onChange={e => setAltText(e.target.value)}
+                          placeholder="Describe this asset for accessibility..."
+                          className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:border-blue-500/50 focus:outline-none"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[11px] font-bold text-white/50 uppercase tracking-wider block mb-1">Tags (Comma-separated)</label>
+                          <input 
+                            type="text" 
+                            value={tags}
+                            onChange={e => setTags(e.target.value)}
+                            placeholder="e.g. travel, nature, summer"
+                            className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:border-blue-500/50 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-white/50 uppercase tracking-wider block mb-1">Expiry Date</label>
+                          <input 
+                            type="date" 
+                            value={expiryDate}
+                            onChange={e => setExpiryDate(e.target.value)}
+                            className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white focus:border-blue-500/50 focus:outline-none cursor-pointer"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3.5 text-sm">
+                      <div>
+                        <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider block mb-1">Alt Text (Description)</span>
+                        <p className="text-white/80 italic">{altText || "No description set"}</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider block mb-1">Tags</span>
+                          {tags ? (
+                            <div className="flex flex-wrap gap-1.5 mt-1">
+                              {tags.split(',').map((t, idx) => {
+                                const trimT = t.trim();
+                                if (!trimT) return null;
+                                return (
+                                  <span key={idx} className="text-[10px] font-bold bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                    {trimT}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-white/40 text-xs mt-1">No tags set</p>
+                          )}
+                        </div>
+                        <div>
+                          <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider block mb-1">Expiry Date</span>
+                          <p className={`font-semibold mt-0.5 ${expiryDate ? 'text-orange-400' : 'text-white/40'}`}>
+                            {expiryDate ? new Date(expiryDate).toLocaleDateString() : "Never"}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-3 w-full sm:w-auto">
-                <button 
-                  onClick={() => {
-                    setViewTarget(null);
-                    setReplaceTarget(viewTarget);
-                  }}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white hover:text-black text-white rounded-xl transition-colors font-medium shadow-lg"
-                >
-                  <RefreshCcw size={18} /> Replace
-                </button>
-                <button 
-                  onClick={() => {
-                    handleDelete(viewTarget.bucket, viewTarget.key);
-                    setViewTarget(null);
-                  }}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 bg-red-500/80 hover:bg-red-500 text-white rounded-xl transition-colors font-medium shadow-lg"
-                >
-                  <Trash2 size={18} /> Delete
-                </button>
+
+              {/* Right Column: Actions */}
+              <div className="md:w-64 flex flex-col justify-end gap-3 border-t md:border-t-0 md:border-l border-white/5 pt-4 md:pt-0 md:pl-6">
+                
+                {isEditingMetadata ? (
+                  <>
+                    <button 
+                      onClick={handleSaveMetadata}
+                      disabled={savingMetadata}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:bg-blue-600/50 text-white rounded-xl transition-colors font-bold shadow-lg shadow-blue-600/10 text-sm"
+                    >
+                      {savingMetadata ? <Loader2 size={16} className="animate-spin" /> : null}
+                      Save Changes
+                    </button>
+                    <button 
+                      onClick={() => setIsEditingMetadata(false)}
+                      disabled={savingMetadata}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-white/5 hover:bg-white/10 text-white rounded-xl transition-colors font-semibold text-sm border border-white/10"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button 
+                      onClick={() => setIsEditingMetadata(true)}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white hover:text-black text-white rounded-xl transition-colors font-bold text-sm shadow-md"
+                    >
+                      Edit Metadata
+                    </button>
+                    <button 
+                      onClick={() => {
+                        setViewTarget(null);
+                        setReplaceTarget(viewTarget);
+                      }}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-white/5 hover:bg-white/10 text-white/80 hover:text-white rounded-xl transition-colors font-medium text-sm border border-white/5"
+                    >
+                      <RefreshCcw size={16} /> Replace Asset
+                    </button>
+                    <button 
+                      onClick={() => {
+                        handleDelete(viewTarget.bucket, viewTarget.key);
+                        setViewTarget(null);
+                      }}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 rounded-xl transition-colors font-bold text-sm border border-red-500/10"
+                    >
+                      <Trash2 size={16} /> Delete Asset
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

@@ -55,6 +55,30 @@ export const deleteItem = async (bucket: string, objectKey: string) => {
   return response.data;
 };
 
+export const getMetadata = async (bucket: string, key: string) => {
+  const response = await api.get('/upload/metadata', {
+    params: { bucket, key }
+  });
+  return response.data; // { alt_text, tags, expiry_date }
+};
+
+export const updateMetadata = async (
+  bucket: string,
+  key: string,
+  altText: string,
+  tags: string,
+  expiryDate: string
+) => {
+  const response = await api.post('/upload/metadata', {
+    bucket,
+    key,
+    alt_text: altText,
+    tags,
+    expiry_date: expiryDate
+  });
+  return response.data;
+};
+
 export const uploadToS3 = async (url: string, file: File, onProgress?: (progress: number) => void): Promise<void> => {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
