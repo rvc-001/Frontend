@@ -44,9 +44,28 @@ Cloud Storage (AWS S3)
   1. Uploads the new asset to S3 under a unique temporary key (`temp_replace_*`).
   2. The backend copies this temporary object over the original object in S3, keeping the exact filename and structure, then cleans up the temp object.
 
-### 3. On-the-Fly Optimization & Compression
-* **Images**: Reduces storage and increases load speeds by converting images to the modern `.webp` format and downsizing resolutions on-the-fly using the Canvas API.
-* **Videos**: Features a client-side video compressor using `@ffmpeg/ffmpeg` (Wasm-based FFmpeg) which transcodes and optimizes video bitrates directly in the user's browser, bypassing the need for expensive cloud transcoding servers.
+### 3. On-the-Fly Optimization & Downsizing
+The frontend now follows a reduction-first media strategy: it only offers and applies actions that can make a file smaller.
+
+* **Images**:
+  * Converts images to smaller delivery formats, primarily `.webp`, with JPEG as a compatibility fallback.
+  * Downsizes the longest edge with the Canvas API instead of allowing any enlargement path.
+  * Hides enhancement-style choices such as lossless PNG or "original size" selections, so the UI only presents reduction-oriented targets.
+  * Automatically shows a before/after size comparison after compression so users can see the savings immediately.
+
+* **Videos**:
+  * Uses `@ffmpeg/ffmpeg` in the browser to transcode videos locally before upload.
+  * Calculates video dimensions first, then applies a reduction target that keeps the output at or below the source resolution.
+  * Normalizes odd dimensions to even values so encoders are less likely to fail.
+  * Uses lightweight codec settings and fallback transcode plans to reduce the chance of wasm memory errors.
+  * Supports MP4 and WebM output paths, with the final UI showing the compressed size next to the original size.
+
+#### Final Compression Rules We Settled On
+* Never offer an option that increases image or video size.
+* Only display lower resolution choices when a source file is larger than the preset.
+* Prefer `.webp` for images because it gives the best size reduction in most cases.
+* Prefer reduced-resolution video over same-size re-encodes.
+* Fall back to the original file if compression does not improve the result or if the browser transcode fails.
 
 ### 4. CORS & COEP Security Workaround
 * Solved the browser resource blocks caused by Cross-Origin Embedder Policy (`require-corp`), which is required to use `SharedArrayBuffer` for FFmpeg Wasm.
