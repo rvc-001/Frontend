@@ -54,7 +54,7 @@ export const compressVideo = async (
     await ffmpeg.deleteFile(inputName);
     await ffmpeg.deleteFile(outputName);
     
-    const newFile = new File([data as Uint8Array], outputName, {
+    const newFile = new File([data as any], outputName, {
       type: 'video/mp4',
       lastModified: Date.now(),
     });

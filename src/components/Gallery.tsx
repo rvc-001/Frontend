@@ -71,7 +71,7 @@ export default function Gallery({ filter }: GalleryProps) {
         return item;
       }));
       // Update viewTarget state
-      setViewTarget(prev => prev ? { ...prev, alt_text: altText, tags: tags, expiry_date: expiryDate } : null);
+      setViewTarget((prev: any) => prev ? { ...prev, alt_text: altText, tags: tags, expiry_date: expiryDate } : null);
     } catch (err) {
       alert("Failed to update metadata");
     } finally {
