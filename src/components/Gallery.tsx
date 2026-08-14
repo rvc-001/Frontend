@@ -121,9 +121,9 @@ export default function Gallery({ filter }: GalleryProps) {
             >
               <div className="aspect-[4/3] bg-black/80 relative flex items-center justify-center overflow-hidden">
                 {isVideo ? (
-                  <video src={item.url} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-700 group-hover:scale-105" preload="metadata" />
+                  <video src={item.url} crossOrigin="anonymous" className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-700 group-hover:scale-105" preload="metadata" />
                 ) : (
-                  <img src={item.url} alt={displayName} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-700 group-hover:scale-105" loading="lazy" />
+                  <img src={item.url} crossOrigin="anonymous" alt={displayName} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all duration-700 group-hover:scale-105" loading="lazy" />
                 )}
                 
                 {/* Badge */}
@@ -203,9 +203,9 @@ export default function Gallery({ filter }: GalleryProps) {
             
             <div className="w-full bg-black/50 rounded-2xl overflow-hidden flex items-center justify-center min-h-[30vh] max-h-[70vh] border border-white/10 shadow-2xl">
               {isVideoFile(viewTarget.key) ? (
-                <video src={viewTarget.url} controls autoPlay className="max-w-full max-h-[70vh] object-contain" />
+                <video src={viewTarget.url} crossOrigin="anonymous" controls autoPlay className="max-w-full max-h-[70vh] object-contain" />
               ) : (
-                <img src={viewTarget.url} alt={viewTarget.key} className="max-w-full max-h-[70vh] object-contain" />
+                <img src={viewTarget.url} crossOrigin="anonymous" alt={viewTarget.key} className="max-w-full max-h-[70vh] object-contain" />
               )}
             </div>
             

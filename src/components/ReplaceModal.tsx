@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { UploadCloud, X, Loader2, RefreshCcw, Check } from 'lucide-react';
 import { getReplaceUrl, confirmReplace, uploadToS3 } from '@/services/api';
 import { compressImage, formatSize } from '@/utils/imageCompression';
+import { compressVideo } from '@/utils/videoCompression';
 
 interface ReplaceModalProps {
   bucket: string;
@@ -17,6 +18,8 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [isCompressing, setIsCompressing] = useState(false);
+  const [compressionProgress, setCompressionProgress] = useState(0);
   const [compressedFile, setCompressedFile] = useState<File | null>(null);
   const [shouldOptimize, setShouldOptimize] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -36,6 +39,19 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
           }
         } catch (err) {
           console.error("Compression failed", err);
+        }
+      } else if (selectedFile.type.startsWith('video/')) {
+        try {
+          setIsCompressing(true);
+          const optimized = await compressVideo(selectedFile, (p) => setCompressionProgress(p));
+          if (optimized.size < selectedFile.size || optimized.type !== selectedFile.type) {
+            setCompressedFile(optimized);
+          }
+        } catch (err) {
+          console.error("Video compression failed", err);
+        } finally {
+          setIsCompressing(false);
+          setCompressionProgress(0);
         }
       }
     }
@@ -73,7 +89,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
             </h2>
             <p className="text-white/40 text-sm mt-1 truncate max-w-[300px]">Replacing <span className="text-white/80">{originalKey}</span></p>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors bg-white/5 border border-white/10" disabled={isUploading}>
+          <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors bg-white/5 border border-white/10" disabled={isUploading || isCompressing}>
             <X size={20} />
           </button>
         </div>
@@ -81,7 +97,7 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
         {!isUploading ? (
           <div 
             className="border-2 border-dashed border-white/20 bg-white/5 rounded-3xl p-10 flex flex-col items-center justify-center cursor-pointer hover:border-orange-500 hover:bg-orange-500/10 transition-all duration-300 group"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => !isCompressing && fileInputRef.current?.click()}
           >
             <div className="p-4 bg-orange-500/10 rounded-full mb-4 group-hover:scale-110 transition-transform">
               <RefreshCcw size={40} className="text-orange-400" />
@@ -89,7 +105,21 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
             <p className="text-base text-white/80 font-medium text-center mb-1">Select replacement file</p>
             <p className="text-xs text-white/40 text-center mb-4">Supports images and videos</p>
             
-            {file && (
+            {isCompressing && (
+              <div className="mt-4 w-full bg-white/5 border border-white/10 px-4 py-6 rounded-xl flex flex-col items-center justify-center">
+                <Loader2 size={32} className="text-blue-500 animate-spin mb-3" />
+                <p className="text-white/80 font-medium text-sm">Compressing Video...</p>
+                <p className="text-white/40 text-xs mt-1">This may take a few moments. {compressionProgress}%</p>
+                <div className="w-full bg-black/50 rounded-full h-2 mt-4 overflow-hidden border border-white/10 shadow-inner">
+                  <div 
+                    className="bg-blue-500 h-full transition-all duration-300" 
+                    style={{ width: `${compressionProgress}%` }}
+                  ></div>
+                </div>
+              </div>
+            )}
+            
+            {file && !isCompressing && (
               <div className="mt-4 w-full">
                 <div className="bg-white/5 border border-white/10 px-4 py-3 rounded-xl flex items-center justify-between">
                   <p className="text-white/90 font-medium truncate text-sm">{file.name}</p>
@@ -172,14 +202,14 @@ export default function ReplaceModal({ bucket, originalKey, onClose, onSuccess }
         <div className="mt-8 flex justify-end gap-4">
           <button 
             onClick={onClose} 
-            disabled={isUploading}
+            disabled={isUploading || isCompressing}
             className="px-6 py-3 rounded-xl text-sm font-medium hover:bg-white/10 transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
           <button 
             onClick={handleReplace}
-            disabled={!file || isUploading}
+            disabled={!file || isUploading || isCompressing}
             className="px-8 py-3 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-400 hover:to-orange-500 text-white rounded-xl text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-xl shadow-orange-500/20 active:scale-95"
           >
             {isUploading ? 'Replacing...' : 'Confirm Replace'}
