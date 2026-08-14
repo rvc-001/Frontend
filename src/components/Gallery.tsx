@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getGallery, deleteItem, getMetadata, updateMetadata } from '@/services/api';
-import { RefreshCcw, HardDrive, Trash2, Calendar, HardDrive as HardDriveIcon, X, Maximize2, ImageOff, Film, Image as ImageIcon, Search, SlidersHorizontal, ArrowUpDown, Loader2 } from 'lucide-react';
+import { RefreshCcw, HardDrive, Trash2, Calendar, HardDrive as HardDriveIcon, X, Maximize2, ImageOff, Film, Image as ImageIcon, Search, SlidersHorizontal, ArrowUpDown, Loader2, Download } from 'lucide-react';
 import ReplaceModal from './ReplaceModal';
 
 interface GalleryProps {
@@ -18,6 +18,7 @@ export default function Gallery({ filter }: GalleryProps) {
   
   const [replaceTarget, setReplaceTarget] = useState<any | null>(null);
   const [viewTarget, setViewTarget] = useState<any | null>(null);
+  const [viewResolution, setViewResolution] = useState<string | null>(null);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -39,6 +40,7 @@ export default function Gallery({ filter }: GalleryProps) {
       setTags('');
       setExpiryDate('');
       setIsEditingMetadata(false);
+      if (!viewResolution) setViewResolution(null); // Reset resolution on new item (will be set by onLoad)
       
       const fetchMetadata = async () => {
         setLoadingMetadata(true);
@@ -61,7 +63,7 @@ export default function Gallery({ filter }: GalleryProps) {
     if (!viewTarget) return;
     setSavingMetadata(true);
     try {
-      await updateMetadata(viewTarget.bucket, viewTarget.key, altText, tags, expiryDate);
+      await updateMetadata(viewTarget.bucket, viewTarget.key, altText, tags, expiryDate, viewTarget.url);
       setIsEditingMetadata(false);
       // Update local state item
       setItems(prev => prev.map(item => {
@@ -109,6 +111,24 @@ export default function Gallery({ filter }: GalleryProps) {
       } catch (err) {
         setError('Failed to delete the item.');
       }
+    }
+  };
+
+  const handleDownload = async (url: string, filename: string) => {
+    try {
+      const response = await fetch(url, { mode: 'cors' });
+      const blob = await response.blob();
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      console.error("Failed to download file", err);
+      window.open(url, '_blank');
     }
   };
 
@@ -359,7 +379,7 @@ export default function Gallery({ filter }: GalleryProps) {
       )}
 
       {viewTarget && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4 sm:p-8 backdrop-blur-xl" onClick={() => setViewTarget(null)}>
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 sm:p-8 backdrop-blur-md" onClick={() => setViewTarget(null)}>
           <div className="relative w-full max-w-5xl max-h-full flex flex-col items-center" onClick={e => e.stopPropagation()}>
             <button onClick={() => setViewTarget(null)} className="absolute -top-12 right-0 text-white/50 hover:text-white p-2">
               <X size={24} />
@@ -367,9 +387,28 @@ export default function Gallery({ filter }: GalleryProps) {
             
             <div className="w-full bg-black/50 rounded-2xl overflow-hidden flex items-center justify-center min-h-[30vh] max-h-[70vh] border border-white/10 shadow-2xl">
               {isVideoFile(viewTarget.key) ? (
-                <video src={viewTarget.url} crossOrigin="anonymous" controls autoPlay className="max-w-full max-h-[70vh] object-contain" />
+                <video 
+                  src={viewTarget.url} 
+                  crossOrigin="anonymous" 
+                  controls 
+                  autoPlay 
+                  className="max-w-full max-h-[70vh] object-contain" 
+                  onLoadedMetadata={(e) => {
+                    const vid = e.target as HTMLVideoElement;
+                    setViewResolution(`${vid.videoWidth}x${vid.videoHeight}`);
+                  }}
+                />
               ) : (
-                <img src={viewTarget.url} crossOrigin="anonymous" alt={viewTarget.key} className="max-w-full max-h-[70vh] object-contain" />
+                <img 
+                  src={viewTarget.url} 
+                  crossOrigin="anonymous" 
+                  alt={viewTarget.key} 
+                  className="max-w-full max-h-[70vh] object-contain" 
+                  onLoad={(e) => {
+                    const img = e.target as HTMLImageElement;
+                    setViewResolution(`${img.naturalWidth}x${img.naturalHeight}`);
+                  }}
+                />
               )}
             </div>
             
@@ -380,9 +419,12 @@ export default function Gallery({ filter }: GalleryProps) {
               <div className="flex-1 flex flex-col gap-4 min-w-0">
                 <div>
                   <p className="text-white font-bold text-lg truncate mb-1" title={viewTarget.key}>{formatFilename(viewTarget.key)}</p>
-                  <p className="text-white/40 text-xs flex items-center gap-3 mt-1">
+                  <p className="text-white/40 text-xs flex flex-wrap items-center gap-3 mt-1">
                     <span className="flex items-center gap-1.5"><HardDriveIcon size={12}/> {formatSize(viewTarget.size)}</span>
                     <span className="flex items-center gap-1.5"><Calendar size={12}/> {new Date(viewTarget.last_modified).toLocaleDateString()}</span>
+                    {viewResolution && (
+                      <span className="flex items-center gap-1.5 text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded"><Maximize2 size={12}/> {viewResolution}</span>
+                    )}
                   </p>
                 </div>
 
@@ -492,6 +534,12 @@ export default function Gallery({ filter }: GalleryProps) {
                       className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-white/10 hover:bg-white hover:text-black text-white rounded-xl transition-colors font-bold text-sm shadow-md"
                     >
                       Edit Metadata
+                    </button>
+                    <button 
+                      onClick={() => handleDownload(viewTarget.url, formatFilename(viewTarget.key))}
+                      className="w-full flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 hover:text-blue-300 rounded-xl transition-colors font-medium text-sm border border-blue-500/10"
+                    >
+                      <Download size={16} /> Download Asset
                     </button>
                     <button 
                       onClick={() => {

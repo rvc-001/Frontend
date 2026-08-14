@@ -1,4 +1,31 @@
-export const compressImage = async (file: File, maxWidthOrHeight: number = 1920, quality: number = 0.8): Promise<File> => {
+export interface CompressionOptions {
+  maxWidthOrHeight?: number;
+  quality?: number;
+  outputFormat?: 'image/webp' | 'image/jpeg' | 'image/png';
+}
+
+export const getImageDimensions = (file: File): Promise<{ width: number; height: number }> => {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      return reject(new Error('Not an image file'));
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        resolve({ width: img.width, height: img.height });
+      };
+      img.onerror = reject;
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+};
+
+export const compressImage = async (file: File, options: CompressionOptions = {}): Promise<File> => {
+  const { maxWidthOrHeight = 1920, quality = 0.8, outputFormat = 'image/webp' } = options;
+  
   if (!file.type.startsWith('image/')) {
     return file; // Return original if not an image
   }
@@ -42,25 +69,30 @@ export const compressImage = async (file: File, maxWidthOrHeight: number = 1920,
         
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Convert to WebP
+        // Convert to desired format
         canvas.toBlob((blob) => {
           if (!blob) {
             return resolve(file); // Fallback
           }
           
-          // Generate new filename with .webp extension
+          // Generate new filename with appropriate extension
           const oldName = file.name;
           const lastDot = oldName.lastIndexOf('.');
           const baseName = lastDot !== -1 ? oldName.substring(0, lastDot) : oldName;
-          const newName = `${baseName}.webp`;
+          
+          let extension = '.webp';
+          if (outputFormat === 'image/jpeg') extension = '.jpg';
+          if (outputFormat === 'image/png') extension = '.png';
+          
+          const newName = `${baseName}${extension}`;
           
           const newFile = new File([blob], newName, {
-            type: 'image/webp',
+            type: outputFormat,
             lastModified: Date.now(),
           });
           
           resolve(newFile);
-        }, 'image/webp', quality);
+        }, outputFormat, quality);
       };
       
       img.onerror = (error) => {

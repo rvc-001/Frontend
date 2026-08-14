@@ -62,19 +62,14 @@ export const getMetadata = async (bucket: string, key: string) => {
   return response.data; // { alt_text, tags, expiry_date }
 };
 
-export const updateMetadata = async (
-  bucket: string,
-  key: string,
-  altText: string,
-  tags: string,
-  expiryDate: string
-) => {
+export const updateMetadata = async (bucket: string, key: string, altText: string, tags: string, expiryDate: string, url: string = '') => {
   const response = await api.post('/upload/metadata', {
     bucket,
     key,
     alt_text: altText,
     tags,
-    expiry_date: expiryDate
+    expiry_date: expiryDate,
+    url
   });
   return response.data;
 };
