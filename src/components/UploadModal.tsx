@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { UploadCloud, X, Loader2 } from 'lucide-react';
+import { UploadCloud, X, Loader2, Check } from 'lucide-react';
 import { getPresignedUrl, uploadToS3 } from '@/services/api';
+import { compressImage, formatSize } from '@/utils/imageCompression';
 
 interface UploadModalProps {
   onClose: () => void;
@@ -14,12 +15,27 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [compressedFile, setCompressedFile] = useState<File | null>(null);
+  const [shouldOptimize, setShouldOptimize] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      setFile(e.target.files[0]);
+      const selectedFile = e.target.files[0];
+      setFile(selectedFile);
+      setCompressedFile(null);
       setError('');
+      
+      if (selectedFile.type.startsWith('image/')) {
+        try {
+          const optimized = await compressImage(selectedFile);
+          if (optimized.size < selectedFile.size || optimized.type !== selectedFile.type) {
+            setCompressedFile(optimized);
+          }
+        } catch (err) {
+          console.error("Compression failed", err);
+        }
+      }
     }
   };
 
@@ -32,9 +48,11 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
     setIsUploading(true);
     setError('');
 
+    const fileToUpload = (shouldOptimize && compressedFile) ? compressedFile : file;
+
     try {
-      const { url } = await getPresignedUrl(file.name, file.type);
-      await uploadToS3(url, file, (p) => setProgress(p));
+      const { url } = await getPresignedUrl(fileToUpload.name, fileToUpload.type);
+      await uploadToS3(url, fileToUpload, (p) => setProgress(p));
       onSuccess();
     } catch (err: any) {
       setError(err.response?.data?.detail || err.message || 'Upload failed');
@@ -69,8 +87,41 @@ export default function UploadModal({ onClose, onSuccess }: UploadModalProps) {
             <p className="text-xs text-white/40 text-center mb-4">Supports images and videos</p>
             
             {file && (
-              <div className="mt-2 bg-blue-500/20 border border-blue-500/30 px-4 py-2 rounded-xl">
-                <p className="text-blue-300 font-medium truncate max-w-[250px] text-sm">{file.name}</p>
+              <div className="mt-4 w-full">
+                <div className="bg-white/5 border border-white/10 px-4 py-3 rounded-xl flex items-center justify-between">
+                  <p className="text-white/90 font-medium truncate text-sm">{file.name}</p>
+                  <p className="text-white/50 text-xs ml-4 whitespace-nowrap">{formatSize(file.size)}</p>
+                </div>
+                
+                {compressedFile && (
+                  <div className="mt-4 bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 text-sm relative overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                    <div className="absolute top-0 right-0 p-2 bg-blue-500/20 rounded-bl-xl text-blue-400">
+                      <Check size={14} />
+                    </div>
+                    <label className="flex items-start gap-3 cursor-pointer group">
+                      <div className="mt-0.5 relative flex items-center justify-center">
+                        <input 
+                          type="checkbox" 
+                          checked={shouldOptimize} 
+                          onChange={(e) => setShouldOptimize(e.target.checked)}
+                          className="peer appearance-none w-5 h-5 border-2 border-blue-500/50 rounded bg-transparent checked:bg-blue-500 checked:border-blue-500 transition-colors cursor-pointer"
+                        />
+                        <Check size={14} className="absolute text-white opacity-0 peer-checked:opacity-100 pointer-events-none" />
+                      </div>
+                      <div className="flex-1">
+                        <p className="text-white/90 font-medium group-hover:text-white transition-colors">Optimize Image (Recommended)</p>
+                        <p className="text-blue-300/80 text-xs mt-1 leading-relaxed">
+                          Downsizes resolution and changes format to WebP to save space and speed up fetching.
+                        </p>
+                        <div className="flex items-center gap-2 mt-2 text-xs">
+                          <span className="text-white/40 line-through decoration-red-500/50">{formatSize(file.size)}</span>
+                          <span className="text-white/30">→</span>
+                          <span className="text-green-400 font-bold bg-green-500/10 px-1.5 py-0.5 rounded">{formatSize(compressedFile.size)}</span>
+                        </div>
+                      </div>
+                    </label>
+                  </div>
+                )}
               </div>
             )}
             
